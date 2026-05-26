@@ -22,6 +22,8 @@ INSTALL_DIR="$HOME/.local/bin"
 MODEL_DIR="$HOME/.local/share/whisper.cpp"
 SCRIPT_NAME="voice2text"
 SCRIPT_SOURCE="$SCRIPT_DIR/voice2text.sh"
+STREAM_SCRIPT_NAME="voice2text-stream"
+STREAM_SCRIPT_SOURCE="$SCRIPT_DIR/voice2text-stream.sh"
 
 ################################################################################
 # Utility Functions
@@ -74,7 +76,8 @@ step_welcome() {
     print_header "Voice-to-Text Setup for Hyprland"
     echo ""
     echo "This script will install:"
-    echo "  • voice2text script"
+    echo "  • voice2text script (toggle mic → clipboard)"
+    echo "  • voice2text-stream script (mic + desktop, chunked → ~/recordings/whisper-recordings/YYYY-MM-DD/transcript_N.txt)"
     echo "  • whisper.cpp (built statically from source)"
     echo "  • whisper.cpp small.en quantized model (~500MB)"
     echo "  • Dependencies (ffmpeg, wtype, etc.)"
@@ -310,11 +313,16 @@ step_download_model() {
 }
 
 step_install_script() {
-    print_header "Installing voice2text Script"
+    print_header "Installing voice2text Scripts"
     
     if [[ ! -f "$SCRIPT_SOURCE" ]]; then
         print_error "Script source not found: $SCRIPT_SOURCE"
         print_info "Make sure voice2text.sh is in the same directory you are running install.sh from"
+        exit 1
+    fi
+    if [[ ! -f "$STREAM_SCRIPT_SOURCE" ]]; then
+        print_error "Script source not found: $STREAM_SCRIPT_SOURCE"
+        print_info "Make sure voice2text-stream.sh is in the same directory you are running install.sh from"
         exit 1
     fi
     
@@ -322,9 +330,17 @@ step_install_script() {
     
     if cp "$SCRIPT_SOURCE" "$INSTALL_DIR/$SCRIPT_NAME"; then
         chmod +x "$INSTALL_DIR/$SCRIPT_NAME"
-        print_success "Script installed to $INSTALL_DIR/$SCRIPT_NAME"
+        print_success "Installed $INSTALL_DIR/$SCRIPT_NAME"
     else
-        print_error "Failed to copy script"
+        print_error "Failed to copy voice2text script"
+        exit 1
+    fi
+    
+    if cp "$STREAM_SCRIPT_SOURCE" "$INSTALL_DIR/$STREAM_SCRIPT_NAME"; then
+        chmod +x "$INSTALL_DIR/$STREAM_SCRIPT_NAME"
+        print_success "Installed $INSTALL_DIR/$STREAM_SCRIPT_NAME"
+    else
+        print_error "Failed to copy voice2text-stream script"
         exit 1
     fi
     
@@ -379,20 +395,26 @@ step_test_setup() {
 step_hyprland_config() {
     print_header "Hyprland Configuration"
     
-    print_info "To use the voice-to-text script, add this to ~/.config/hypr/hyprland.conf:"
+    print_info "To use the voice-to-text scripts, add lines like these to ~/.config/hypr/hyprland.conf:"
     echo ""
     echo -e "${YELLOW}bind = SUPER, V, exec, $INSTALL_DIR/$SCRIPT_NAME${NC}"
+    echo -e "${YELLOW}bind = SUPER SHIFT, V, exec, $INSTALL_DIR/$STREAM_SCRIPT_NAME${NC}"
+    echo ""
+    print_info "Adjust keys as you like; use a different combo for stream vs clipboard mode."
     echo ""
     
     if [[ -f "$HOME/.config/hypr/hyprland.conf" ]]; then
-        if grep -q "voice2text\|Voice" "$HOME/.config/hypr/hyprland.conf"; then
-            print_warning "hyprland.conf already contains voice2text binding"
+        if grep -q "voice2text-stream" "$HOME/.config/hypr/hyprland.conf"; then
+            print_warning "hyprland.conf already mentions voice2text-stream"
+        elif grep -q "voice2text\|Voice" "$HOME/.config/hypr/hyprland.conf"; then
+            print_warning "hyprland.conf already contains a voice2text binding (add stream bind manually if needed)"
         else
-            if confirm "Add binding to hyprland.conf now? (y/n) "; then
+            if confirm "Add voice2text bindings to hyprland.conf now? (y/n) "; then
                 echo "" >> "$HOME/.config/hypr/hyprland.conf"
-                echo "# Voice-to-Text keybinding" >> "$HOME/.config/hypr/hyprland.conf"
+                echo "# Voice-to-Text keybindings" >> "$HOME/.config/hypr/hyprland.conf"
                 echo "bind = SUPER, V, exec, $INSTALL_DIR/$SCRIPT_NAME" >> "$HOME/.config/hypr/hyprland.conf"
-                print_success "Binding added to hyprland.conf"
+                echo "bind = SUPER SHIFT, V, exec, $INSTALL_DIR/$STREAM_SCRIPT_NAME" >> "$HOME/.config/hypr/hyprland.conf"
+                print_success "Bindings added to hyprland.conf"
                 print_info "Reload Hyprland to apply changes"
             fi
         fi
@@ -407,10 +429,11 @@ step_finalize() {
     echo ""
     echo "Next steps:"
     echo "  1. Reload Hyprland (or restart)"
-    echo "  2. Test by pressing your configured key (e.g. SUPER+V)"
-    echo "  3. Speak, then press the key again to transcribe and type"
+    echo "  2. voice2text: press bind twice (mic → clipboard)"
+    echo "  3. voice2text-stream: press bind twice (mic + desktop → ~/recordings/whisper-recordings/YYYY-MM-DD/transcript_N.txt)"
     echo ""
-    print_info "Log location: \${XDG_RUNTIME_DIR:-/tmp}/voice2text.log"
+    print_info "Log (clipboard mode): \${XDG_RUNTIME_DIR:-/tmp}/voice2text.log"
+    print_info "Stream diagnostics: STREAM_DEBUG=1 prints audio device listing to stderr."
     echo ""
     
     if ! [[ ":$PATH:" =~ :$INSTALL_DIR: ]]; then
